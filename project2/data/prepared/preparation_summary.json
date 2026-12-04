@@ -1,0 +1,16 @@
+{
+  "rows_in": 300,
+  "rows_usable": 0,
+  "rows_excluded": 300,
+  "target_currency": null,
+  "target_definition": "annual midpoint of (min,max) in target_currency",
+  "split_status": "NOT assigned: only 0 usable rows (< 30)",
+  "seed": 42,
+  "test_size": 0.2,
+  "exclusions": {
+    "no_salary_text": 297,
+    "variable_compensation": 1,
+    "malformed_number": 1,
+    "period_unknown": 1
+  }
+}
