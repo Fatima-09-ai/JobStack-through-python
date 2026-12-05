@@ -152,3 +152,71 @@ def test_mock_sample_is_labelled_and_kept_out_of_prepared(tmp_path):
     mock = pd.read_csv(tmp_path / "salary_mock_SYNTHETIC.csv")
     assert mock["IS_SYNTHETIC"].all()
     assert (tmp_path / "README_MOCK.txt").exists()
+
+
+# ---------------------------------------------------------------------------
+# Rozee import + currency/period normalisation
+# ---------------------------------------------------------------------------
+
+import json as _json
+
+from project2.src.ml.data_preparation.prepare_salary_data import norm_currency, norm_period
+from project2.src.ml.data_preparation.rozee_import import convert_rozee
+
+
+def test_currency_and_period_aliases():
+    assert norm_currency("Rs.") == "PKR" and norm_currency("rs") == "PKR"
+    assert norm_currency("PKR") == "PKR" and norm_currency("usd") == "USD"
+    assert norm_currency(None) is None and norm_currency("") is None
+    assert norm_period("Month") == "month" and norm_period("Monthly") == "month"
+    assert norm_period("Hourly") == "hour" and norm_period(float("nan")) is None
+
+
+def _rozee_flat(n=40):
+    rows = []
+    for i in range(n):
+        rows.append({
+            "job_id": 1000 + i, "title": f"Role {i}", "company": f"Company {i}",
+            "location": "Lahore", "experience": "2 Years",
+            "salary.min": 40000 + i * 500, "salary.max": 60000 + i * 500,
+            "salary.currency": "Rs.", "salary.period": "Month",
+            "skills": "Python, SQL",
+        })
+    return pd.DataFrame(rows)
+
+
+def test_rozee_flat_columns_flow_through_pipeline():
+    prepared, excl, summary = build_prepared(convert_rozee(_rozee_flat(), use_extractor=False))
+    assert summary["rows_usable"] == 40
+    assert summary["target_currency"] == "PKR"
+    row = prepared.iloc[0]
+    assert row["salary_target"] == (40000 + 60000) / 2 * 12  # annual midpoint
+    assert row["split"] in ("train", "test")
+
+
+def test_rozee_hidden_salary_is_never_used():
+    df = _rozee_flat(4)
+    df["salary.isHidden"] = [False, True, False, True]
+    df["salary.hiddenMin"] = 99999  # must be ignored entirely
+    out = convert_rozee(df, use_extractor=False)
+    assert out["salary_min"].notna().tolist() == [True, False, True, False]
+    assert "hiddenMin" not in " ".join(out.columns)
+
+
+def test_rozee_nested_salary_json_cell_and_missing_salary():
+    df = pd.DataFrame([
+        {"job_id": 1, "title": "A", "company": "X",
+         "salary": _json.dumps({"min": 30000, "max": 45000, "currency": "PKR", "period": "Month",
+                                "text": "30,000-45,000 /Month", "hiddenMin": 80000, "hiddenMax": 90000})},
+        {"job_id": 2, "title": "B", "company": "Y", "salary": None},
+    ])
+    out = convert_rozee(df, use_extractor=False)
+    assert out.loc[0, "salary_min"] == 30000 and out.loc[0, "salary_max"] == 45000
+    assert pd.isna(out.loc[1, "salary_min"])          # missing stays missing, not 0
+    prepared, excl, summary = build_prepared(out)
+    assert summary["rows_usable"] == 1 and "no_salary_text" in excl.index
+
+
+def test_rozee_posting_ids_are_prefixed_and_unique():
+    out = convert_rozee(_rozee_flat(5), use_extractor=False)
+    assert out["posting_id"].is_unique and out["posting_id"].str.startswith("rozee_").all()

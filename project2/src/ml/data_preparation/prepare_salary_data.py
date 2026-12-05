@@ -44,8 +44,32 @@ PREPARED_COLUMNS = [
 ]
 
 
+CURRENCY_ALIASES = {"PKR": "PKR", "RS": "PKR", "RS.": "PKR", "RUPEES": "PKR", "RUPEE": "PKR", "\u20a8": "PKR"}
+PERIOD_ALIASES = {
+    "month": "month", "monthly": "month", "/month": "month", "per month": "month",
+    "year": "year", "yearly": "year", "annual": "year", "annually": "year", "per year": "year",
+    "hour": "hour", "hourly": "hour", "week": "week", "day": "day",
+}
+
+
+def norm_currency(value):
+    """'Rs.', 'rs', 'PKR' -> 'PKR'. Other codes are upper-cased, never converted."""
+    if value is None or pd.isna(value) or not str(value).strip():
+        return None
+    v = str(value).strip().upper()
+    return CURRENCY_ALIASES.get(v, v)
+
+
+def norm_period(value):
+    """'Month', 'Monthly' -> 'month'. Unknown words are kept (and excluded later)."""
+    if value is None or pd.isna(value) or not str(value).strip():
+        return None
+    v = str(value).strip().lower()
+    return PERIOD_ALIASES.get(v, v)
+
+
 def _col(df: pd.DataFrame, name: str):
-    return df[name] if name in df.columns else pd.Series([np.nan] * len(df), index=df.index)
+    return df[name] if name in df.columns else pd.Series([np.nan] * len(df), index=df.index, dtype="object")
 
 
 def extract_salary(df: pd.DataFrame) -> pd.DataFrame:
@@ -57,8 +81,8 @@ def extract_salary(df: pd.DataFrame) -> pd.DataFrame:
     for i in df.index:
         if pd.notna(smin[i]) and pd.notna(smax[i]):
             rec = dict(min=float(smin[i]), max=float(smax[i]),
-                       currency=None if pd.isna(cur[i]) else str(cur[i]).upper(),
-                       period=None if pd.isna(per[i]) else str(per[i]).lower(),
+                       currency=norm_currency(cur[i]),
+                       period=norm_period(per[i]),
                        basis="structured", reason=None)
         else:
             p = parse_salary_text(txt[i])
