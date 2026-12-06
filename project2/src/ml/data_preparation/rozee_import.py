@@ -29,10 +29,11 @@ ALIASES = {
     "job_id": ["job_id", "jobId", "id"],
     "title": ["title", "job_title", "jobTitle", "name"],
     "company_name": ["company", "company_name", "companyName", "employer"],
-    "city": ["location", "city", "location.city"],
+    "country": ["location.country", "location/country"],
+    "city": ["location.city", "location/city", "city", "location"],
     "category": ["category", "industry", "functional_area", "functionalArea", "department"],
     "experience": ["experience", "experience_required", "experienceRequired", "career_level"],
-    "employment_type": ["contract_type", "job_type", "jobType", "employment_type", "type"],
+    "employment_type": ["employmentType", "contract_type", "job_type", "jobType", "employment_type", "type"],
     "description": ["description_text", "descriptionText", "description"],
     "skills": ["skills", "required_skills", "requiredSkills"],
     "posted_at": ["date_posted", "postedDate", "posted_at"],
@@ -73,11 +74,31 @@ def _expand_salary_object(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _pick(df: pd.DataFrame, field: str) -> pd.Series:
-    for name in ALIASES[field]:
+def _coalesce(df: pd.DataFrame, names: list) -> pd.Series:
+    """First non-empty value per row across all alias columns that exist."""
+    out = pd.Series([np.nan] * len(df), index=df.index, dtype="object")
+    for name in names:
         if name in df.columns:
-            return df[name]
-    return pd.Series([np.nan] * len(df), index=df.index)
+            out = out.where(out.notna(), df[name])
+    return out
+
+
+def _pick(df: pd.DataFrame, field: str) -> pd.Series:
+    return _coalesce(df, ALIASES[field])
+
+
+def _from_location(v, key):
+    """'location' may be a dict {city, country, ...} (nested export) or a plain string."""
+    if isinstance(v, str) and v.strip().startswith("{"):
+        try:
+            v = json.loads(v)
+        except ValueError:
+            return np.nan
+    if isinstance(v, dict):
+        v = v.get(key)
+    if key == "city" and isinstance(v, str) and v.strip().lower() in ("all cities", "all", ""):
+        return np.nan  # 'All Cities' means the posting gave no specific city
+    return v if v is not None else np.nan
 
 
 def _num(s: pd.Series) -> pd.Series:
@@ -109,9 +130,9 @@ def convert_rozee(df: pd.DataFrame, use_extractor: bool = True) -> pd.DataFrame:
     out["title"] = _pick(df, "title")
     out["company_name"] = _pick(df, "company_name")
     out["category"] = _pick(df, "category")
-    out["city"] = _pick(df, "city")
+    out["city"] = _pick(df, "city").map(lambda v: _from_location(v, "city"))
     out["standardized_city"] = out["city"]
-    out["country"] = "Pakistan"
+  out["country"] = _pick(df, "country").map(lambda v: _from_location(v, "country")).astype("object").fillna("Pakistan")
     out["experience"] = _pick(df, "experience")
     out["employment_type"] = _pick(df, "employment_type")
     out["standardized_employment_type"] = out["employment_type"]
