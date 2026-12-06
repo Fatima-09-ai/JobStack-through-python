@@ -220,3 +220,28 @@ def test_rozee_nested_salary_json_cell_and_missing_salary():
 def test_rozee_posting_ids_are_prefixed_and_unique():
     out = convert_rozee(_rozee_flat(5), use_extractor=False)
     assert out["posting_id"].is_unique and out["posting_id"].str.startswith("rozee_").all()
+
+
+def test_rozee_real_export_shape_location_dict_and_employment_type():
+    """Shape of the real Apify export: nested location/salary objects, camelCase fields."""
+    rows = [
+        {"jobId": "1", "title": "Java Dev", "company": "A", "experience": "3 Years",
+         "location": {"city": "All Cities", "country": "Pakistan"},
+         "employmentType": "Contract", "category": None, "industry": "IT",
+         "salary": {"text": None, "currency": None, "min": None, "max": None,
+                    "hiddenMin": None, "hiddenMax": None, "period": None, "isHidden": None}},
+        {"jobId": "2", "title": "Support Eng", "company": "B", "experience": "2 Years",
+         "location": {"city": "Rawalpindi", "country": "Pakistan"},
+         "employmentType": "Full Time", "category": None, "industry": "IT",
+         "salary": {"text": "PKR75000", "currency": "PKR", "min": 75000, "max": 75000,
+                    "hiddenMin": None, "hiddenMax": None, "period": "Month", "isHidden": False}},
+    ]
+    out = convert_rozee(pd.DataFrame(rows), use_extractor=False)
+    assert pd.isna(out.loc[0, "city"])                      # 'All Cities' = no specific city
+    assert out.loc[1, "city"] == "Rawalpindi" and out.loc[1, "country"] == "Pakistan"
+    assert out.loc[1, "employment_type"] == "Full Time"
+    assert out.loc[1, "category"] == "IT"                   # falls back to 'industry'
+    assert pd.isna(out.loc[0, "salary_min"]) and out.loc[1, "salary_min"] == 75000
+    prepared, excl, summary = build_prepared(out)
+    assert summary["rows_usable"] == 1
+    assert prepared.iloc[0]["salary_target"] == 75000 * 12  # point salary: min == max
