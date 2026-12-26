@@ -14,6 +14,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api.routes import analytics, jobs, locations, salary, skills
+from .env import load_local_env
+
+load_local_env()  # local .env for development; must run before the settings below are read
 
 app = FastAPI(title="JobStack API", version="0.1.0")
 

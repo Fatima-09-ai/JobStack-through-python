@@ -1,6 +1,7 @@
 fastapi>=0.110
 uvicorn[standard]>=0.29
 pydantic>=2.6
+python-dotenv>=1.0
 # salary prediction service (loads project2/models/salary/ridge_final.joblib)
 # scikit-learn must match the version the model was saved with (1.8.0); other versions load with a
 # warning, and a mismatch can break or change predictions. Tested with Python 3.12.
